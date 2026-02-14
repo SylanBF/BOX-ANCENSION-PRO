@@ -1,0 +1,527 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="UTF-8">
+<title>CORE SURVIVOR</title>
+
+<style>
+
+body{
+margin:0;
+overflow:hidden;
+background:#111;
+font-family:Arial;
+color:white;
+}
+
+canvas{
+display:block;
+}
+
+#menu, .panel{
+position:absolute;
+top:50%;
+left:50%;
+transform:translate(-50%,-50%);
+text-align:center;
+}
+
+.panel{
+display:none;
+background:#222;
+padding:20px;
+}
+
+button{
+padding:10px;
+margin:5px;
+font-size:18px;
+}
+
+#hud{
+position:absolute;
+top:10px;
+left:10px;
+}
+
+#ranking{
+position:absolute;
+top:10px;
+right:10px;
+text-align:right;
+}
+
+#joystickBase{
+position:absolute;
+bottom:40px;
+left:40px;
+width:120px;
+height:120px;
+background:rgba(255,255,255,0.1);
+border-radius:50%;
+}
+
+#joystick{
+position:absolute;
+bottom:70px;
+left:70px;
+width:60px;
+height:60px;
+background:rgba(255,255,255,0.4);
+border-radius:50%;
+}
+
+</style>
+</head>
+<body>
+
+<div id="menu">
+<h1>CORE SURVIVOR</h1>
+<button onclick="start()">Jogar</button>
+<button onclick="openSettings()">Settings</button>
+</div>
+
+<div class="panel" id="settingsPanel">
+
+<h2>Settings</h2>
+
+<button onclick="toggleSound()" id="soundBtn">
+Som: ON
+</button>
+
+<br><br>
+
+<button onclick="closeSettings()">Voltar</button>
+
+</div>
+
+<div id="hud">
+Score: <span id="score">0</span><br>
+Level: <span id="level">1</span>
+</div>
+
+<div id="ranking">
+Ranking:<br>
+<div id="rankList"></div>
+</div>
+
+<div id="joystickBase"></div>
+<div id="joystick"></div>
+
+<canvas id="game"></canvas>
+
+<script>
+
+//// SOUND SYSTEM
+
+let soundEnabled=true;
+
+let bgMusic=new Audio();
+bgMusic.src="https://actions.google.com/sounds/v1/ambiences/space_ambience.ogg";
+bgMusic.loop=true;
+bgMusic.volume=0.3;
+
+let hitSound=new Audio();
+hitSound.src="https://actions.google.com/sounds/v1/cartoon/pop.ogg";
+hitSound.volume=0.5;
+
+let gameOverSound=new Audio();
+gameOverSound.src="https://actions.google.com/sounds/v1/cartoon/concussive_hit_guitar_boing.ogg";
+gameOverSound.volume=0.7;
+
+function playSound(sound){
+
+if(soundEnabled){
+sound.currentTime=0;
+sound.play();
+}
+
+}
+
+function toggleSound(){
+
+soundEnabled=!soundEnabled;
+
+localStorage.setItem("sound",soundEnabled);
+
+document.getElementById("soundBtn").innerText=
+"Som: "+(soundEnabled?"ON":"OFF");
+
+if(soundEnabled)
+bgMusic.play();
+else
+bgMusic.pause();
+
+}
+
+let savedSound=localStorage.getItem("sound");
+
+if(savedSound!=null)
+soundEnabled=(savedSound==="true");
+
+//// CANVAS
+
+const canvas=document.getElementById("game");
+const ctx=canvas.getContext("2d");
+
+canvas.width=window.innerWidth;
+canvas.height=window.innerHeight;
+
+//// PLAYER
+
+let running=false;
+
+let player={
+x:canvas.width/2,
+y:canvas.height/2,
+size:20,
+dx:0,
+dy:0,
+color:"cyan"
+};
+
+let enemies=[];
+let killers=[];
+let particles=[];
+
+let score=0;
+let level=1;
+
+//// CLASSES
+
+class Enemy{
+
+constructor(){
+
+this.x=Math.random()*canvas.width;
+this.y=-50;
+this.size=20;
+this.speed=2+level*0.3;
+
+}
+
+update(){
+
+let dx=player.x-this.x;
+let dy=player.y-this.y;
+
+let dist=Math.sqrt(dx*dx+dy*dy);
+
+this.x+=dx/dist*this.speed;
+this.y+=dy/dist*this.speed;
+
+}
+
+draw(){
+
+ctx.fillStyle="red";
+ctx.fillRect(this.x,this.y,this.size,this.size);
+
+}
+
+}
+
+class Killer{
+
+constructor(){
+
+this.x=Math.random()*canvas.width;
+this.y=-50;
+this.size=25;
+this.speed=3+level*0.4;
+
+}
+
+update(){
+
+this.y+=this.speed;
+
+}
+
+draw(){
+
+ctx.fillStyle="black";
+ctx.fillRect(this.x,this.y,this.size,this.size);
+
+}
+
+}
+
+class Particle{
+
+constructor(x,y){
+
+this.x=x;
+this.y=y;
+
+this.dx=(Math.random()-0.5)*6;
+this.dy=(Math.random()-0.5)*6;
+
+this.life=30;
+
+}
+
+update(){
+
+this.x+=this.dx;
+this.y+=this.dy;
+this.life--;
+
+}
+
+draw(){
+
+ctx.fillStyle="white";
+ctx.fillRect(this.x,this.y,3,3);
+
+}
+
+}
+
+//// SPAWN
+
+function spawn(){
+
+if(Math.random()<0.6)
+enemies.push(new Enemy());
+else
+killers.push(new Killer());
+
+}
+
+//// UPDATE
+
+function update(){
+
+if(!running)return;
+
+player.x+=player.dx;
+player.y+=player.dy;
+
+enemies.forEach((e,i)=>{
+
+e.update();
+
+if(collide(player,e)){
+
+playSound(hitSound);
+
+explode(e.x,e.y);
+
+score+=10;
+
+enemies.splice(i,1);
+
+}
+
+});
+
+killers.forEach((k,i)=>{
+
+k.update();
+
+if(collide(player,k)){
+
+gameOver();
+
+}
+
+});
+
+particles.forEach((p,i)=>{
+
+p.update();
+
+if(p.life<=0)
+particles.splice(i,1);
+
+});
+
+if(Math.random()<0.03)
+spawn();
+
+level=1+Math.floor(score/200);
+
+document.getElementById("score").innerText=score;
+document.getElementById("level").innerText=level;
+
+}
+
+//// DRAW
+
+function draw(){
+
+ctx.clearRect(0,0,canvas.width,canvas.height);
+
+//// GRID
+
+ctx.strokeStyle="#222";
+
+for(let x=0;x<canvas.width;x+=50){
+
+ctx.beginPath();
+ctx.moveTo(x,0);
+ctx.lineTo(x,canvas.height);
+ctx.stroke();
+
+}
+
+for(let y=0;y<canvas.height;y+=50){
+
+ctx.beginPath();
+ctx.moveTo(0,y);
+ctx.lineTo(canvas.width,y);
+ctx.stroke();
+
+}
+
+ctx.fillStyle=player.color;
+ctx.fillRect(player.x,player.y,player.size,player.size);
+
+enemies.forEach(e=>e.draw());
+killers.forEach(k=>k.draw());
+particles.forEach(p=>p.draw());
+
+}
+
+//// LOOP
+
+function loop(){
+
+update();
+draw();
+
+requestAnimationFrame(loop);
+
+}
+
+loop();
+
+//// COLLISION
+
+function collide(a,b){
+
+return a.x<b.x+b.size &&
+a.x+a.size>b.x &&
+a.y<b.y+b.size &&
+a.y+a.size>b.y;
+
+}
+
+//// EXPLOSION
+
+function explode(x,y){
+
+for(let i=0;i<10;i++)
+particles.push(new Particle(x,y));
+
+}
+
+//// GAME OVER
+
+function gameOver(){
+
+running=false;
+
+playSound(gameOverSound);
+
+bgMusic.pause();
+
+saveRank(score);
+
+setTimeout(()=>{
+alert("Game Over! Score: "+score);
+location.reload();
+},300);
+
+}
+
+//// START
+
+function start(){
+
+menu.style.display="none";
+
+running=true;
+
+if(soundEnabled)
+bgMusic.play();
+
+}
+
+//// SETTINGS
+
+function openSettings(){
+
+menu.style.display="none";
+settingsPanel.style.display="block";
+
+document.getElementById("soundBtn").innerText=
+"Som: "+(soundEnabled?"ON":"OFF");
+
+}
+
+function closeSettings(){
+
+menu.style.display="block";
+settingsPanel.style.display="none";
+
+}
+
+//// JOYSTICK
+
+const joy=document.getElementById("joystick");
+
+joy.addEventListener("touchmove",e=>{
+
+let t=e.touches[0];
+
+player.dx=(t.clientX-100)*0.05;
+player.dy=(t.clientY-(window.innerHeight-100))*0.05;
+
+});
+
+joy.addEventListener("touchend",()=>{
+
+player.dx=0;
+player.dy=0;
+
+});
+
+//// RANKING
+
+function saveRank(s){
+
+let ranks=JSON.parse(localStorage.getItem("rank")||"[]");
+
+ranks.push(s);
+
+ranks.sort((a,b)=>b-a);
+
+ranks=ranks.slice(0,5);
+
+localStorage.setItem("rank",JSON.stringify(ranks));
+
+showRank();
+
+}
+
+function showRank(){
+
+let ranks=JSON.parse(localStorage.getItem("rank")||"[]");
+
+let html="";
+
+ranks.forEach((r,i)=>{
+html+=(i+1)+": "+r+"<br>";
+});
+
+rankList.innerHTML=html;
+
+}
+
+showRank();
+
+</script>
+</body>
+</html>
